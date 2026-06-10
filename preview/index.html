@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <script>
+    // ── State ──
+    const STORAGE_KEY = 'job-tracker-data';
+
+    function loadData() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch { return []; }
+    }
+
+    function saveData(jobs) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
+    }
+
+    let jobs = loadData();
+    let currentFilter = 'all';
+    let currentRoute = 'dashboard';
+    let editingJobId = null;
+
+    // ── Helpers ──
+    function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+    function formatDate(dateStr) {
+      const d = new Date(dateStr);
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function statusColor(s) {
+      const map = { applied: 'applied', interview: 'interview', offer: 'offer', rejected: 'rejected' };
+      return map[s] || 'applied';
+    }
+
+    function showToast(msg, type = 'success') {
+      const existing = document.querySelector('.toast');
+      if (existing) existing.remove();
+      const toast = document.createElement('div');
+      toast.className = `toast ${type}`;
+      toast.textContent = msg;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 2500);
+    }
+
+    // ── SVG Icons ──
+    const icons = {
+      dashboard: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>`,
+      list: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+      plus: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+      edit: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+      trash: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+      briefcase: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>`,
+      menu: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
+      empty: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><line x1="9" y1="12" x2="15" y2="12"/></svg>`,
+      import: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+    };
+
+    // ── Seed Data ──
+    if (jobs.length === 0) {
+      jobs = [
+        { id: genId(), company: 'Stripe', title: 'Senior Frontend Engineer', location: 'San Francisco, CA', status: 'interview', url: 'https://stripe.com/jobs', date: '2026-05-20' },
+        { id: genId(), company: 'Vercel', title: 'Design Engineer', location: 'Remote', status: 'applied', url: 'https://vercel.com/careers', date: '2026-05-28' },
+        { id: genId(), company: 'Linear', title: 'Product Designer', location: 'Remote', status: 'offer', url: 'https://linear.app/careers', date: '2026-06-01' },
+        { id: genId(), company: 'Notion', title: 'Full Stack Developer', location: 'New York, NY', status: 'applied', url: 'https://notion.so/careers', date: '2026-06-03' },
+        { id: genId(), company: 'Figma', title: 'Software Engineer', location: 'San Francisco, CA', status: 'rejected', url: 'https://figma.com/careers', date: '2026-06-05' },
+      ];
+      saveData(jobs);
+    }
+
+    // ── Routing ──
+    function navigate(route, param) {
+      currentRoute = route;
+      editingJobId = param || null;
+      window.location.hash = route + (param ? '/' + param : '');
+    }
+
+    function parseHash() {
+      const hash = window.location.hash.slice(1) || 'dashboard';
+      const parts = hash.split('/');
+      currentRoute = parts[0];
+      editingJobId = parts[1] || null;
+    }
+
+    // ── Layout ──
+    function renderLayout(content, activeNav) {
+      return `
+        <div class="app-layout">
+          <button class="mobile-toggle" onclick="toggleSidebar()">${icons.menu}</button>
+          <div class="mobile-overlay" id="overlay" onclick="toggleSidebar()"></div>
+          <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+              <div class="sidebar-title">Job Tracker</div>
+              <div class="sidebar-subtitle">Track your applications</div>
+            </div>
+            <nav class="sidebar-nav">
+              <div class="nav-section-label">Navigation</div>
+              <button class="nav-link ${activeNav === 'dashboard' ? 'active' : ''}" onclick="navigate('dashboard')">
+                ${icons.dashboard} Dashboard
+              </button>
+              <button class="nav-link ${activeNav === 'jobs' ? 'active' : ''}" onclick="navigate('jobs')">
+                ${icons.list} All Jobs
+              </button>
+              <button class="nav-link ${activeNav === 'add' ? 'active' : ''}" onclick="navigate('add')">
+                ${icons.plus} Add Job
+              </button>
+            </nav>
+            <div class="sidebar-footer">Job Tracker &copy; 2026</div>
+          </aside>
+          <main class="main-content">
+            ${content}
+          </main>
+        </div>
+      `;
+    }
+
+    // ── Pages ──
+    function renderDashboard() {
+      const counts = { total: jobs.length, applied: 0, interview: 0, offer: 0, rejected: 0 };
+      jobs.forEach(j => { if (counts[j.status] !== undefined) counts[j.status]++; });
+
+      const recentJobs = [...jobs].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+
+      const statsHtml = `
+        <div class="stats-grid">
+          <div class="stat-card total">
+            <div class="stat-label">Total Jobs</div>
+            <div class="stat-value">${counts.total}</div>
+          </div>
+          <div class="stat-card applied">
+            <div class="stat-label">Applied</div>
+            <div class="stat-value">${counts.applied}</div>
+          </div>
+          <div class="stat-card interview">
+            <div class="stat-label">Interview</div>
+            <div class="stat-value">${counts.interview}</div>
+          </div>
+          <div class="stat-card offer">
+            <div class="stat-label">Offer</div>
+            <div class="stat-value">${counts.offer}</div>
+          </div>
+          <div class="stat-card rejected">
+            <div class="stat-label">Rejected</div>
+            <div class="stat-value">${counts.rejected}</div>
+          </div>
+        </div>
+      `;
+
+      const recentHtml = recentJobs.length ? `
+        <div class="section-header">
+          <h2 class="section-title">Recent Applications</h2>
+          <button class="btn btn-secondary btn-sm" onclick="navigate('jobs')">View All</button>
+        </div>
+        <div class="table-container">
+          <table>
+            <thead><tr>
+              <th>Company</th><th>Title</th><th>Status</th><th>Added</th>
+            </tr></thead>
+            <tbody>
+              ${recentJobs.map(j => `
+                <tr>
+                  <td class="table-company">${j.company}</td>
+                  <td class="table-title">${j.title}</td>
+                  <td><span class="status-badge status-${statusColor(j.status)}">${j.status.charAt(0).toUpperCase() + j.status.slice(1)}</span></td>
+                  <td class="table-date">${formatDate(j.date)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : `
+        <div class="empty-state">
+          ${icons.empty}
+          <div class="empty-state-title">No jobs yet</div>
+          <div class="empty-state-desc">Start tracking your job applications</div>
+          <button class="btn btn-primary" onclick="navigate('add')">${icons.plus} Add your first job</button>
+        </div>
+      `;
+
+      const body = `
+        <div class="page-header"><h1 class="page-title">Dashboard</h1><p class="page-subtitle">Overview of your job applications</p></div>
+        <div class="page-body page">${statsHtml}${recentHtml}</div>
+      `;
+      document.getElementById('app').innerHTML = renderLayout(body, 'dashboard');
+    }
+
+    function renderJobs() {
+      const filtered = currentFilter === 'all' ? jobs : jobs.filter(j => j.status === currentFilter);
+
+      const filters = ['all', 'applied', 'interview', 'offer', 'rejected'];
+      const filterHtml = filters.map(f => `
+        <button class="filter-btn ${currentFilter === f ? 'active' : ''}" onclick="setFilter('${f}')">
+          ${f.charAt(0).toUpperCase() + f.slice(1)}${f !== 'all' ? ` (${jobs.filter(j => j.status === f).length})` : ` (${jobs.length})`}
+        </button>
+      `).join('');
+
+      const tableHtml = filtered.length ? `
+        <div class="table-container">
+          <table>
+            <thead><tr>
+              <th>Company</th><th>Title</th><th>Location</th><th>Status</th><th>Added</th><th>Actions</th>
+            </tr></thead>
+            <tbody>
+              ${filtered.map(j => `
+                <tr>
+                  <td class="table-company">${j.company}</td>
+                  <td class="table-title">${j.title}</td>
+                  <td class="table-location">${j.location || '—'}</td>
+                  <td>
+                    <select class="status-select" onchange="changeStatus('${j.id}', this.value)">
+                      <option value="applied" ${j.status==='applied'?'selected':''}>Applied</option>
+                      <option value="interview" ${j.status==='interview'?'selected':''}>Interview</option>
+                      <option value="offer" ${j.status==='offer'?'selected':''}>Offer</option>
+                      <option value="rejected" ${j.status==='rejected'?'selected':''}>Rejected</option>
+                    </select>
+                  </td>
+                  <td class="table-date">${formatDate(j.date)}</td>
+                  <td>
+                    <div class="actions-cell">
+                      <button class="btn-icon" title="Edit" onclick="navigate('edit','${j.id}')">${icons.edit}</button>
+                      <button class="btn-icon danger" title="Delete" onclick="confirmDelete('${j.id}')">${icons.trash}</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : `
+        <div class="empty-state">
+          ${icons.empty}
+          <div class="empty-state-title">No ${currentFilter === 'all' ? '' : currentFilter + ' '}jobs found</div>
+          <div class="empty-state-desc">${currentFilter === 'all' ? "You haven't added any jobs yet" : "No jobs with this status"}</div>
+          <button class="btn btn-primary" onclick="navigate('add')">${icons.plus} Add your first job</button>
+        </div>
+      `;
+
+      const body = `
+        <div class="page-header"><h1 class="page-title">All Jobs</h1><p class="page-subtitle">${jobs.length} total applications</p></div>
+        <div class="page-body page">
+          <div class="filter-bar">${filterHtml}</div>
+          ${tableHtml}
+        </div>
+      `;
+      document.getElementById('app').innerHTML = renderLayout(body, 'jobs');
+    }
+
+    function renderAddJob() {
+      const body = `
+        <div class="page-header"><h1 class="page-title">Add Job</h1><p class="page-subtitle">Track a new job application</p></div>
+        <div class="page-body page">
+          <div class="quick-add">
+            <div class="quick-add-title">Quick Add from URL</div>
+            <div class="quick-add-desc">Paste a job listing URL to quickly add it</div>
+            <div class="quick-add-row">
+              <input type="url" class="quick-add-input" id="quick-url" placeholder="https://company.com/careers/job-listing">
+              <button class="btn btn-primary" onclick="quickImport()">${icons.import} Import</button>
+            </div>
+          </div>
+          <div class="form-card">
+            <div class="form-card-title">Job Details</div>
+            <form id="job-form" onsubmit="return saveJob(event)">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label class="form-label">Job Title *</label>
+                  <input type="text" class="form-input" id="f-title" required placeholder="e.g. Senior Frontend Engineer">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Company *</label>
+                  <input type="text" class="form-input" id="f-company" required placeholder="e.g. Stripe">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Position</label>
+                  <input type="text" class="form-input" id="f-position" placeholder="e.g. Senior, Lead, Staff">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Location</label>
+                  <input type="text" class="form-input" id="f-location" placeholder="e.g. Remote, San Francisco, CA">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Status</label>
+                  <select class="form-select" id="f-status">
+                    <option value="applied">Applied</option>
+                    <option value="interview">Interview</option>
+                    <option value="offer">Offer</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Job URL</label>
+                  <input type="url" class="form-input" id="f-url" placeholder="https://...">
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="navigate('jobs')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Job</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      document.getElementById('app').innerHTML = renderLayout(body, 'add');
+    }
+
+    function renderEditJob() {
+      const job = jobs.find(j => j.id === editingJobId);
+      if (!job) { navigate('jobs'); return; }
+
+      const body = `
+        <div class="page-header"><h1 class="page-title">Edit Job</h1><p class="page-subtitle">Update application details</p></div>
+        <div class="page-body page">
+          <div class="form-card">
+            <div class="form-card-title">Edit Job Details</div>
+            <form id="job-form" onsubmit="return updateJob(event)">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label class="form-label">Job Title *</label>
+                  <input type="text" class="form-input" id="f-title" required value="${job.title}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Company *</label>
+                  <input type="text" class="form-input" id="f-company" required value="${job.company}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Position</label>
+                  <input type="text" class="form-input" id="f-position" value="${job.title || ''}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Location</label>
+                  <input type="text" class="form-input" id="f-location" value="${job.location || ''}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Status</label>
+                  <select class="form-select" id="f-status">
+                    <option value="applied" ${job.status==='applied'?'selected':''}>Applied</option>
+                    <option value="interview" ${job.status==='interview'?'selected':''}>Interview</option>
+                    <option value="offer" ${job.status==='offer'?'selected':''}>Offer</option>
+                    <option value="rejected" ${job.status==='rejected'?'selected':''}>Rejected</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Job URL</label>
+                  <input type="url" class="form-input" id="f-url" value="${job.url || ''}">
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="navigate('jobs')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Update Job</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      document.getElementById('app').innerHTML = renderLayout(body, 'jobs');
+    }
+
+    // ── Actions ──
+    function toggleSidebar() {
+      document.getElementById('sidebar').classList.toggle('open');
+      document.getElementById('overlay').classList.toggle('open');
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      renderJobs();
+    }
+
+    function changeStatus(id, newStatus) {
+      const job = jobs.find(j => j.id === id);
+      if (job) {
+        job.status = newStatus;
+        saveData(jobs);
+        showToast(`Status changed to ${newStatus}`);
+      }
+    }
+
+    function quickImport() {
+      const url = document.getElementById('quick-url').value.trim();
+      if (!url) return;
+      try {
+        const hostname = new URL(url).hostname.replace('www.', '').split('.')[0];
+        const newJob = {
+          id: genId(),
+          company: hostname.charAt(0).toUpperCase() + hostname.slice(1),
+          title: '',
+          location: '',
+          status: 'applied',
+          url: url,
+          date: new Date().toISOString().split('T')[0]
+        };
+        jobs.push(newJob);
+        saveData(jobs);
+        navigate('edit', newJob.id);
+        showToast('Imported — now fill in the details');
+      } catch {
+        showToast('Please enter a valid URL', 'error');
+      }
+    }
+
+    function saveJob(e) {
+      e.preventDefault();
+      const newJob = {
+        id: genId(),
+        company: document.getElementById('f-company').value.trim(),
+        title: document.getElementById('f-title').value.trim(),
+        location: document.getElementById('f-location').value.trim(),
+        status: document.getElementById('f-status').value,
+        url: document.getElementById('f-url').value.trim(),
+        date: new Date().toISOString().split('T')[0]
+      };
+      jobs.push(newJob);
+      saveData(jobs);
+      showToast('Job added successfully');
+      navigate('jobs');
+      return false;
+    }
+
+    function updateJob(e) {
+      e.preventDefault();
+      const job = jobs.find(j => j.id === editingJobId);
+      if (!job) return false;
+      job.company = document.getElementById('f-company').value.trim();
+      job.title = document.getElementById('f-title').value.trim();
+      job.location = document.getElementById('f-location').value.trim();
+      job.status = document.getElementById('f-status').value;
+      job.url = document.getElementById('f-url').value.trim();
+      saveData(jobs);
+      showToast('Job updated successfully');
+      navigate('jobs');
+      return false;
+    }
+
+    function confirmDelete(id) {
+      const job = jobs.find(j => j.id === id);
+      if (!job) return;
+      const existing = document.querySelector('.modal-backdrop');
+      if (existing) existing.remove();
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.innerHTML = `
+        <div class="modal">
+          <div class="modal-title">Delete Job</div>
+          <div class="modal-desc">Are you sure you want to delete the application for <strong>${job.company}</strong> — ${job.title}? This cannot be undone.</div>
+          <div class="modal-actions">
+            <button class="btn btn-secondary btn-sm" onclick="this.closest('.modal-backdrop').remove()">Cancel</button>
+            <button class="btn btn-primary btn-sm" style="background:var(--danger);border-color:var(--danger)" onclick="deleteJob('${id}');this.closest('.modal-backdrop').remove()">Delete</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+    }
+
+    function deleteJob(id) {
+      jobs = jobs.filter(j => j.id !== id);
+      saveData(jobs);
+      showToast('Job deleted');
+      renderJobs();
+    }
+
+    // ── Router ──
+    function render() {
+      parseHash();
+      switch (currentRoute) {
+        case 'dashboard': renderDashboard(); break;
+        case 'jobs': renderJobs(); break;
+        case 'add': renderAddJob(); break;
+        case 'edit': renderEditJob(); break;
+        default: renderDashboard();
+      }
+    }
+
+    window.addEventListener('hashchange', render);
+    window.addEventListener('DOMContentLoaded', render);
+    render();
+  </script>
+</body>
+</html>
