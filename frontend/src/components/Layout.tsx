@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { DashboardIcon, ListIcon, PlusIcon, MenuIcon, ChartIcon } from './Icons';
+import { useAuth } from '../context/useAuth';
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   const isActive = (path: string) => location.pathname === path;
 
@@ -53,7 +55,10 @@ export default function Layout() {
             <ChartIcon /> Success Rate
           </NavLink>
         </nav>
-        <div className="sidebar-footer">Job Tracker &copy; 2026</div>
+        <div className="sidebar-footer">
+          <div className="sidebar-user">{user?.email}</div>
+          <button className="btn btn-sm btn-logout" onClick={logout}>Logout</button>
+        </div>
       </aside>
       <main className="main-content">
         <Outlet />

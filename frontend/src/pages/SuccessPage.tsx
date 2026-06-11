@@ -19,7 +19,7 @@ export default function SuccessPage() {
   if (error) return <div className="error-message">{error}</div>;
   if (!summary) return null;
 
-  const { total, applied, interview, offer, rejected } = summary;
+  const { total, interview, offer, rejected } = summary;
   const pct = (n: number) => total === 0 ? 0 : Math.round((n / total) * 100);
 
   const interviewRate = pct(interview);

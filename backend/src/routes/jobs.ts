@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import * as jobController from '../controllers/jobController';
+import { authenticateToken } from '../middleware/authenticateToken';
 
 const router = Router();
+
+router.use(authenticateToken);
 
 router.get('/jobs/dashboard', jobController.getDashboard);
 router.get('/jobs', jobController.listJobs);

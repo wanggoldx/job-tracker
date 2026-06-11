@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import authRouter from './routes/auth';
 import jobsRouter from './routes/jobs';
 import { migrate } from './db/migrate';
 
@@ -13,6 +14,7 @@ const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5174';
 app.use(cors({ origin: CLIENT_URL }));
 app.use(express.json());
 
+app.use(authRouter);
 app.use('/api', jobsRouter);
 
 app.get('/health', (_req, res) => {

@@ -2,6 +2,7 @@ export type JobStatus = 'applied' | 'interview' | 'offer' | 'rejected';
 
 export interface Job {
   id: number;
+  user_id: number;
   title: string;
   company: string;
   position: string;

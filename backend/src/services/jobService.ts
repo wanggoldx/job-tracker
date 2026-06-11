@@ -1,34 +1,40 @@
 import pool from '../db/pool';
 import { Job, CreateJobRequest, UpdateJobRequest, JobStatus } from '../types/job';
 
-export async function getAllJobs(status?: JobStatus): Promise<Job[]> {
+export async function getAllJobs(userId: number, status?: JobStatus): Promise<Job[]> {
   if (status) {
     const result = await pool.query<Job>(
-      'SELECT * FROM jobs WHERE status = $1 ORDER BY created_at DESC',
-      [status]
+      'SELECT * FROM jobs WHERE user_id = $1 AND status = $2 ORDER BY created_at DESC',
+      [userId, status]
     );
     return result.rows;
   }
-  const result = await pool.query<Job>('SELECT * FROM jobs ORDER BY created_at DESC');
+  const result = await pool.query<Job>(
+    'SELECT * FROM jobs WHERE user_id = $1 ORDER BY created_at DESC',
+    [userId]
+  );
   return result.rows;
 }
 
-export async function getJobById(id: number): Promise<Job | null> {
-  const result = await pool.query<Job>('SELECT * FROM jobs WHERE id = $1', [id]);
+export async function getJobById(userId: number, id: number): Promise<Job | null> {
+  const result = await pool.query<Job>(
+    'SELECT * FROM jobs WHERE id = $1 AND user_id = $2',
+    [id, userId]
+  );
   return result.rows[0] || null;
 }
 
-export async function createJob(data: CreateJobRequest): Promise<Job> {
+export async function createJob(userId: number, data: CreateJobRequest): Promise<Job> {
   const result = await pool.query<Job>(
-    `INSERT INTO jobs (title, company, position, location, status, url)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO jobs (user_id, title, company, position, location, status, url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING *`,
-    [data.title, data.company, data.position, data.location, data.status || 'applied', data.url || '']
+    [userId, data.title, data.company, data.position, data.location, data.status || 'applied', data.url || '']
   );
   return result.rows[0];
 }
 
-export async function updateJob(id: number, data: UpdateJobRequest): Promise<Job | null> {
+export async function updateJob(userId: number, id: number, data: UpdateJobRequest): Promise<Job | null> {
   const fields: string[] = [];
   const values: any[] = [];
   let paramIndex = 1;
@@ -41,22 +47,25 @@ export async function updateJob(id: number, data: UpdateJobRequest): Promise<Job
     }
   }
 
-  if (fields.length === 0) return getJobById(id);
+  if (fields.length === 0) return getJobById(userId, id);
 
-  values.push(id);
+  values.push(id, userId);
   const result = await pool.query<Job>(
-    `UPDATE jobs SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
+    `UPDATE jobs SET ${fields.join(', ')} WHERE id = $${paramIndex} AND user_id = $${paramIndex + 1} RETURNING *`,
     values
   );
   return result.rows[0] || null;
 }
 
-export async function deleteJob(id: number): Promise<boolean> {
-  const result = await pool.query('DELETE FROM jobs WHERE id = $1', [id]);
+export async function deleteJob(userId: number, id: number): Promise<boolean> {
+  const result = await pool.query(
+    'DELETE FROM jobs WHERE id = $1 AND user_id = $2',
+    [id, userId]
+  );
   return (result.rowCount ?? 0) > 0;
 }
 
-export async function getDashboardSummary() {
+export async function getDashboardSummary(userId: number) {
   const result = await pool.query(
     `SELECT
        COUNT(*)::int AS total,
@@ -64,7 +73,9 @@ export async function getDashboardSummary() {
        COUNT(*) FILTER (WHERE status = 'interview')::int AS interview,
        COUNT(*) FILTER (WHERE status = 'offer')::int AS offer,
        COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected
-     FROM jobs`
+     FROM jobs
+     WHERE user_id = $1`,
+    [userId]
   );
   return result.rows[0];
 }
